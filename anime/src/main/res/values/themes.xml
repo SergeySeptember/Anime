@@ -1,0 +1,9 @@
+<resources>
+    <style name="CinemaTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#E9C07B</item>
+        <item name="android:colorBackground">#101216</item>
+        <item name="android:windowBackground">#101216</item>
+        <item name="android:statusBarColor">#101216</item>
+        <item name="android:navigationBarColor">#101216</item>
+    </style>
+</resources>
