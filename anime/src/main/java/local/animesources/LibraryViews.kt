@@ -18,7 +18,6 @@ internal const val PAGE_MIME = "mime"
 internal const val PAGE_VARIANT = "variant"
 internal const val PAGE_AGENT = "playbackAgent"
 internal const val PAGE_REFERER = "playbackReferer"
-internal const val PAGE_SESSION = "streamSession"
 
 internal fun Intent.titleRef(): TitleRef? =
     getStringExtra(PAGE_REF)?.let { runCatching { TitleRef.parse(JSONObject(it)) }.getOrNull() }
@@ -55,7 +54,6 @@ internal fun Context.episodeIntent(
     putExtra(PAGE_VARIANT, stream.resumeKey)
     putExtra(PAGE_AGENT, stream.playbackUserAgent)
     putExtra(PAGE_REFERER, stream.referer)
-    putExtra(PAGE_SESSION, stream.sessionKey)
 }
 
 internal fun Activity.libraryContent(): LinearLayout {

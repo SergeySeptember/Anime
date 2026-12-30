@@ -98,7 +98,8 @@ internal fun Activity.tabletDestination(section: Int) {
 internal class TabletTitlePane(activity: Activity, ref: TitleRef, posters: PosterLoader) {
     val actions = activity.column()
     val status = activity.column()
-    val sourceInfo = activity.label("", 13f)
+    val sourceInfo = activity.label("", 10f).apply { setTextColor(MUTED) }
+    val factsPanel = TitleFactsPanel(activity)
     val sources = activity.label(ref.source.label, 12f).apply { setTextColor(ACCENT) }
     val scroll = ScrollView(activity)
 
@@ -113,6 +114,7 @@ internal class TabletTitlePane(activity: Activity, ref: TitleRef, posters: Poste
         posters.show(CatalogMetadata.entry(ref), image)
         left.append(label(ref.name, 24f).apply { setTypeface(typeface, Typeface.BOLD) })
         left.append(sources, 2)
+        left.append(factsPanel.content, 4)
         left.append(sourceInfo, 2)
         left.append(status, 12)
         columns.addView(ScrollView(this).apply {

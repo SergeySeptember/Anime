@@ -130,7 +130,7 @@ internal class PlaybackSettingsPanel(private val activity: Activity) : ContextWr
                 }.toTypedArray()), 6)
             }
         }
-        chips(playerSelections, listOf("AnimeLIB", "Alloha", "Kodik", "CVH"), preferences.selectedPlayers) { preferences.selectedPlayers = it }
+        chips(playerSelections, playbackProviders, preferences.selectedPlayers) { preferences.selectedPlayers = it }
         val names = (preferences.selectedVoices.sorted() + listOf("AniLibria.TV", "Dream Cast", "Studio Band", "AniDub")).distinct()
         chips(voiceSelections, names, preferences.selectedVoices) { preferences.selectedVoices = it }
         voice.text = "Все озвучки · " + VoiceDirectory.choices(this).size
@@ -149,7 +149,7 @@ internal class PlaybackSettingsPanel(private val activity: Activity) : ContextWr
     }
 
     private fun choosePlayer() {
-        val choices = listOf("CVH", "Kodik", "AnimeLIB", "Alloha")
+        val choices = playbackProviders
         val selected = preferences.selectedPlayers.toMutableSet()
         val labels = listOf(getString(R.string.all_players)) + choices
         val checks = booleanArrayOf(selected.isEmpty(), *choices.map { it in selected }.toBooleanArray())

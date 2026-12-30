@@ -8,21 +8,19 @@ import android.util.Log
 internal data class EpisodeOption(
     val ref: TitleRef, val number: Int, val voice: String,
     val cvhId: String? = null, val files: List<PublicStream> = emptyList(), val kodik: KodikVideo? = null,
-    val nativeProvider: String = "", val alloha: AllohaVideo? = null
+    val nativeProvider: String = "", val cvhAnimeId: String? = null
 ) {
     val voiceKey get() = "${ref.source.name}:$voice"
-    val supportsNativePlayback = alloha == null || AllohaPlayback.video(alloha.id, alloha.embed, number) != null
+    val supportsNativePlayback get() = cvhId != null || kodik != null || files.isNotEmpty()
     val provider get() = when {
         cvhId != null -> "CVH"
         kodik != null -> "Kodik"
-        alloha != null -> "Alloha"
         else -> nativeProvider
     }
-    val key get() = "$voiceKey:$provider:${cvhId ?: kodik?.id ?: alloha?.id.orEmpty()}"
+    val key get() = "$voiceKey:$provider:${cvhId ?: kodik?.id.orEmpty()}"
     fun resolve(agent: String): List<PublicStream> = AppDiagnostics.measure("stream_resolve", ref, episode = number, provider = provider, variant = key) { when {
-        cvhId != null -> CvhPlayback.streams(cvhId, agent)
+        cvhId != null -> CvhPlayback.streams(cvhId, agent, cvhAnimeId)
         kodik != null -> KodikPlayback.streams(kodik, agent)
-        alloha != null -> AllohaPlayback.streams(alloha)
         else -> files
     } }
 }
@@ -78,7 +76,7 @@ internal object EpisodeIndex {
                 val primary = runCatching { YummyPlayback.options(ref, playbackAgent()) }
                 primary.getOrNull()?.takeIf { it.isNotEmpty() }
                     ?: PlaybackPreferences(context).cvhAnimeId(ref)?.let { id ->
-                        CvhPlayback.episodes(id, playbackAgent()).map { EpisodeOption(ref, it.number, it.label, it.id) }
+                        CvhPlayback.episodes(id, playbackAgent()).map { EpisodeOption(ref, it.number, it.label, it.id, cvhAnimeId = id) }
                     }
                     ?: primary.getOrThrow()
             }

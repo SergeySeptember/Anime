@@ -133,7 +133,7 @@ internal class LibraryStore private constructor(context: Context) :
 
     @Synchronized fun setPlaybackChoices(context: Context, players: Set<String>? = null, voices: Set<String>? = null) {
         val edit = context.getSharedPreferences("playback", Context.MODE_PRIVATE).edit()
-        players?.let { edit.putStringSet("selectedPlayers", it.toSet()).putString("preferredPlayer", it.sorted().firstOrNull().orEmpty()) }
+        players?.let(::supportedPlayerChoices)?.let { edit.putStringSet("selectedPlayers", it).putString("preferredPlayer", it.sorted().firstOrNull().orEmpty()) }
         voices?.let { edit.putStringSet("selectedVoices", it.toSet()).putString("preferredVoice", it.sorted().firstOrNull().orEmpty()) }
         edit.apply()
         capturePlaybackPreferences(context)
@@ -141,8 +141,9 @@ internal class LibraryStore private constructor(context: Context) :
 
     @Synchronized fun applyPlaybackPreferences(context: Context) {
         val shared = record("p:playback")?.let { SharedPlaybackPreferences.parse(JSONObject(it.body)) } ?: return
+        val players = supportedPlayerChoices(shared.players)
         context.getSharedPreferences("playback", Context.MODE_PRIVATE).edit()
-            .putStringSet("selectedPlayers", shared.players).putString("preferredPlayer", shared.players.sorted().firstOrNull().orEmpty())
+            .putStringSet("selectedPlayers", players).putString("preferredPlayer", players.sorted().firstOrNull().orEmpty())
             .putStringSet("selectedVoices", shared.voices).putString("preferredVoice", shared.voices.sorted().firstOrNull().orEmpty()).apply()
     }
 

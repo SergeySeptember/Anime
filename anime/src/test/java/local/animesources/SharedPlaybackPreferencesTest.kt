@@ -6,7 +6,7 @@ import org.junit.Test
 
 class SharedPlaybackPreferencesTest {
     @Test fun sharesOnlyChoicesAndPreservesExplicitEmptySelection() {
-        val choices = SharedPlaybackPreferences(setOf("Alloha", "AnimeLIB"), emptySet())
+        val choices = SharedPlaybackPreferences(setOf("Kodik", "AnimeLIB"), emptySet())
         val body = choices.json()
         assertEquals(setOf("players", "voices"), body.keys().asSequence().toSet())
         assertEquals(choices, SharedPlaybackPreferences.parse(body))

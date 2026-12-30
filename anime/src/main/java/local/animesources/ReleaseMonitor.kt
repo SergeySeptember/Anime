@@ -22,6 +22,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal data class NewRelease(val title: LibraryTitle, val maximum: Int)
 internal fun hasNewRelease(tracked: Boolean, seen: Int, released: Int?): Boolean = tracked && released != null && released > seen
 
+internal fun releaseVoiceScope(voices: Set<String>): String = voices.map(::voiceIdentity).distinct().sorted().joinToString("|")
+
+internal fun preferredReleaseNumber(options: List<EpisodeOption>, voices: Set<String>): Int? {
+    if (voices.isEmpty()) return options.maxOfOrNull(EpisodeOption::number)
+    val studios = options.map { voiceIdentity(it.voice) }.distinct()
+    val matches = voices.mapNotNull { preferredNormalizedVoice(voiceIdentity(it), studios) }.toSet()
+    return options.filter { voiceIdentity(it.voice) in matches }.maxOfOrNull(EpisodeOption::number)
+}
+
 internal object ReleaseMonitor {
     private const val JOB = 801
     private const val CHANNEL = "new-episodes"
@@ -37,7 +46,12 @@ internal object ReleaseMonitor {
             .setPeriodic(15 * 60_000L).setPersisted(true).build())
     }
 
-    fun count(context: Context, ref: TitleRef): Int? = prefs(context).getInt("count:${ref.id}", 0).takeIf { it > 0 }
+    fun count(context: Context, ref: TitleRef): Int? {
+        val state = prefs(context)
+        val scope = releaseVoiceScope(PlaybackPreferences(context).selectedVoices)
+        if (state.getString("voiceScope:${ref.id}", "") != scope) return null
+        return state.getInt("count:${ref.id}", 0).takeIf { it > 0 }
+    }
     fun updates(context: Context): List<NewRelease> = LibraryStore.get(context).titles().mapNotNull { title ->
         val count = count(context, title.ref)
         if (hasNewRelease(title.tracked, title.seenEpisodes, count)) NewRelease(title, checkNotNull(count)) else null
@@ -53,24 +67,41 @@ internal object ReleaseMonitor {
                 val state = prefs(application)
                 val store = LibraryStore.get(application)
                 val now = System.currentTimeMillis()
+                val voices = PlaybackPreferences(application).selectedVoices
+                val scope = releaseVoiceScope(voices)
                 for (title in store.titles().filter(LibraryTitle::tracked)) {
                     val ref = title.ref
                     val checked = state.getLong("checked:${ref.id}", 0)
-                    if (now - checked in 0 until 120_000) continue
+                    val oldScope = state.getString("voiceScope:${ref.id}", "")
+                    if (oldScope == scope && now - checked in 0 until 120_000) continue
+                    if (oldScope != scope) acknowledge(application, ref)
                     val released = CatalogMetadata.entry(ref).refs.mapNotNull { source ->
                         runCatching {
                             val index = EpisodeIndex.load(application, source)
-                            if (index.incomplete) null else index.numbers.lastOrNull() ?: index.reported
+                            when {
+                                index.incomplete -> null
+                                voices.isEmpty() -> index.numbers.lastOrNull() ?: index.reported
+                                source.source == AnimeSource.YummyAnime -> preferredReleaseNumber(index.options, voices) ?: title.seenEpisodes
+                                else -> {
+                                    // AnimeLIB publishes the teams on the episode endpoint, not in its index.
+                                    index.numbers.asReversed().asSequence().filter { it > title.seenEpisodes }
+                                        .firstOrNull { number -> preferredReleaseNumber(index.forEpisode(source, number), voices) != null }
+                                        ?: title.seenEpisodes
+                                }
+                            }
                         }.getOrNull()
                     }.maxOrNull()
+                    if (scope != releaseVoiceScope(PlaybackPreferences(application).selectedVoices)) continue
                     state.edit().putLong("checked:${ref.id}", now).apply()
                     if (released == null) continue
-                    if (count(application, ref) != released) updated = true
-                    state.edit().putInt("count:${ref.id}", released).apply()
+                    if (oldScope != scope || state.getInt("count:${ref.id}", 0) != released) updated = true
+                    state.edit().putInt("count:${ref.id}", released).putString("voiceScope:${ref.id}", scope).apply()
                     val current = store.title(ref)
+                    val notified = if (state.getString("notifiedScope:${ref.id}", "") == scope)
+                        state.getInt("notified:${ref.id}", current.seenEpisodes) else current.seenEpisodes
                     if (hasNewRelease(current.tracked, current.seenEpisodes, released) &&
-                        released > state.getInt("notified:${ref.id}", current.seenEpisodes) && notify(application, current, released)) {
-                        state.edit().putInt("notified:${ref.id}", released).apply()
+                        released > notified && notify(application, current, released)) {
+                        state.edit().putInt("notified:${ref.id}", released).putString("notifiedScope:${ref.id}", scope).apply()
                     }
                 }
             } finally {

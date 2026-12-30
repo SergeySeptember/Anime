@@ -96,7 +96,6 @@
     <string name="quality_checking">Уточняем…</string>
     <string name="quality_unavailable">Недоступно</string>
     <string name="stream_not_resolved">Поток не получен</string>
-    <string name="alloha_unavailable">Alloha публикует озвучки, но получение потока для встроенного плеера пока не работает.</string>
     <string name="voice_row">%1$s · %2$s · %3$s</string>
     <string name="previous_series">Пред. серия</string>
     <string name="next_series">След. серия</string>
@@ -148,4 +147,5 @@
     <string name="tablet_player">Плеер</string>
     <string name="tablet_quality">Качество</string>
     <string name="tablet_mark_watched">Отметить просмотренной</string>
+    <string name="resume_outside_duration">Сохранённая позиция выходит за длительность этой версии. Начинаем серию сначала.</string>
 </resources>

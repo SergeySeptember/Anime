@@ -17,13 +17,15 @@ internal object YummyPlayback {
         return parseTitles(results)
     }
 
-    fun watchOrder(ref: TitleRef): List<WatchOrderEntry> {
+    fun watchOrder(ref: TitleRef): List<WatchOrderEntry> = titlePage(ref).order
+
+    fun titlePage(ref: TitleRef): YummyTitlePage {
         require(ref.source == AnimeSource.YummyAnime)
         val slug = URI(ref.url).path.trimEnd('/').substringAfterLast('/')
         require(slugPattern.matches(slug))
-        val title = request("/anime/${encode(slug)}").optJSONObject("response") ?: return emptyList()
-        if (title.optString("anime_url") != slug) return emptyList()
-        return parseWatchOrder(title.optJSONArray("viewing_order") ?: JSONArray())
+        val title = requireNotNull(request("/anime/${encode(slug)}").optJSONObject("response"))
+        require(title.optString("anime_url") == slug)
+        return YummyTitlePage(TitleFacts.parse(title), parseWatchOrder(title.optJSONArray("viewing_order") ?: JSONArray()))
     }
 
     fun discoveryPage(top: Boolean, offset: Int, count: Int = 24): List<AnimeTitle> {
@@ -56,13 +58,12 @@ internal object YummyPlayback {
         if (title.optString("anime_url") != slug) return emptyList()
         val videos = request("/anime/$id/videos").optJSONArray("response") ?: return emptyList()
         val kodik = kodikOptions(ref, videos)
-        val alloha = allohaOptions(ref, videos)
         val playlist = runCatching {
-            cvhIds(videos).flatMap { CvhPlayback.episodes(it, agent) }
-                .map { EpisodeOption(ref, it.number, it.label, it.id) }
+            cvhIds(videos).flatMap { animeId -> CvhPlayback.episodes(animeId, agent)
+                .map { EpisodeOption(ref, it.number, it.label, it.id, cvhAnimeId = animeId) } }
         }
-        val cvh = if (kodik.isEmpty() && alloha.isEmpty()) playlist.getOrThrow() else playlist.getOrDefault(emptyList())
-        return (cvh + kodik + alloha).distinctBy { it.number to it.key }
+        val cvh = if (kodik.isEmpty()) playlist.getOrThrow() else playlist.getOrDefault(emptyList())
+        return (cvh + kodik).distinctBy { it.number to it.key }
     }
 
     fun publishedVoices(ref: TitleRef): List<EpisodeOption> {
@@ -73,17 +74,6 @@ internal object YummyPlayback {
         return (0 until videos.length()).mapNotNull { videos.optJSONObject(it)?.optJSONObject("data")?.optString("dubbing") }
             .filter(String::isNotBlank).distinct().map { EpisodeOption(ref, 1, it) }
     }
-
-    fun allohaOptions(ref: TitleRef, videos: JSONArray): List<EpisodeOption> =
-        (0 until videos.length()).mapNotNull { index ->
-            val item = videos.optJSONObject(index) ?: return@mapNotNull null
-            val number = item.optInt("number").takeIf { it in 1..10000 } ?: return@mapNotNull null
-            val video = AllohaPlayback.video(item.optString("video_id"), item.optString("iframe_url"), number)
-                ?: return@mapNotNull null
-            val voice = item.optJSONObject("data")?.optString("dubbing").orEmpty()
-                .trim().removePrefix("Озвучка ").take(120).ifBlank { "Alloha" }
-            EpisodeOption(ref, number, voice, alloha = video)
-        }
 
     fun kodikOptions(ref: TitleRef, videos: JSONArray): List<EpisodeOption> =
         (0 until videos.length()).mapNotNull { index ->

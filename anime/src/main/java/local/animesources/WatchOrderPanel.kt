@@ -10,7 +10,7 @@ import android.widget.LinearLayout
 import java.util.concurrent.Executors
 
 /** A separate queue keeps franchise requests independent of episode/quality resolution. */
-internal class WatchOrderPanel(private val activity: Activity) {
+internal class WatchOrderPanel(private val activity: Activity, private val onFacts: (TitleFacts) -> Unit = {}) {
     val content = activity.column().apply { visibility = View.GONE }
     private val worker = Executors.newSingleThreadExecutor()
     private var requested: TitleRef? = null
@@ -19,10 +19,10 @@ internal class WatchOrderPanel(private val activity: Activity) {
         if (ref.source != AnimeSource.YummyAnime || requested != null) return
         requested = ref
         worker.execute {
-            val result = runCatching { YummyPlayback.watchOrder(ref) }
+            val result = runCatching { YummyPlayback.titlePage(ref) }
             activity.runOnUiThread {
                 if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                result.fold({ render(it, ref) }, {
+                result.fold({ onFacts(it.facts); render(it.order, ref) }, {
                     content.visibility = View.VISIBLE
                     content.append(activity.cinemaButton(activity.getString(R.string.watch_order_retry)) {
                         content.removeAllViews()

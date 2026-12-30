@@ -41,6 +41,9 @@ internal fun Activity.continueEpisode(episode: EpisodeProgress, alternatives: Li
 internal fun LibraryStore.continueEntry(): EpisodeProgress? =
     episodes().filter { it.playedAt > 0 && !it.watched }.maxByOrNull(EpisodeProgress::playedAt)
 
+internal fun titleHistory(episodes: List<EpisodeProgress>): List<EpisodeProgress> =
+    episodes.filter { it.playedAt > 0 }.sortedByDescending(EpisodeProgress::playedAt).distinctBy { it.ref.id }
+
 class LibraryActivity : Activity() {
     private lateinit var panel: LibraryPanel
 
@@ -132,7 +135,7 @@ internal class LibraryPanel(private val activity: Activity, mode: Int = 0) : Con
         val titles = store.titles()
         val tracked = titles.filter(LibraryTitle::tracked)
         val entries = when (viewMode) {
-            1 -> store.episodes().filter { it.playedAt > 0 }.sortedByDescending(EpisodeProgress::playedAt).map {
+            1 -> titleHistory(store.episodes()).map {
                 Row(getString(R.string.episode_at, it.number, positionLabel(it.positionMs)), it.ref, it)
             }
             else -> {

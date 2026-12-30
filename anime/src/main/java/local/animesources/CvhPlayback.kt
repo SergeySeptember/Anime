@@ -3,6 +3,7 @@ package local.animesources
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import java.io.IOException
+import java.net.URLEncoder
 
 internal data class CvhEpisode(val number: Int, val id: String, val label: String)
 
@@ -45,9 +46,17 @@ internal object CvhPlayback {
         }.distinctBy { it.number to it.id }
     }
 
-    fun streams(id: String, userAgent: String): List<PublicStream> {
+    fun streams(id: String, userAgent: String, animeId: String? = null): List<PublicStream> {
         require(id.matches(videoId))
-        val sources = get("$API/video/$id", userAgent).optJSONObject("sources") ?: return emptyList()
+        val grant = if (animeId == null) "" else {
+            require(animeId.matches(Regex("[0-9]{1,12}")))
+            // The publisher issues a fresh lookup grant in the playlist. Never persist it in history/APKs.
+            val playlist = get("$API/playlist?pub=745&id=$animeId&aggr=mali&inct=true", userAgent)
+            if (parsePlaylist(playlist).none { it.id == id }) return emptyList()
+            playlist.optString("vt").takeIf { it.length in 1..4096 && it.none(Char::isISOControl) }.orEmpty()
+        }
+        val suffix = if (grant.isBlank()) "" else "?vt=" + URLEncoder.encode(grant, "UTF-8")
+        val sources = get("$API/video/$id$suffix", userAgent).optJSONObject("sources") ?: return emptyList()
         return qualities.mapNotNull { (key, label, field) ->
             val mime = if (key == "Auto") "application/x-mpegURL" else "video/mp4"
             publicStream(sources.optString(field), label, mime)?.copy(
@@ -65,6 +74,7 @@ internal object CvhPlayback {
     private fun get(url: String, userAgent: String): JSONObject {
         val agent = userAgent.takeIf(String::isNotBlank) ?: throw IOException("Missing playback user agent")
         val response = Jsoup.connect(url).userAgent(agent).referrer(REFERER)
+            .header("Origin", REFERER.trimEnd('/'))
             .header("Accept", "application/json").ignoreContentType(true).followRedirects(false)
             .timeout(10_000).maxBodySize(1_000_000).execute()
         if (response.statusCode() != 200) throw IOException("CVH response ${response.statusCode()}")

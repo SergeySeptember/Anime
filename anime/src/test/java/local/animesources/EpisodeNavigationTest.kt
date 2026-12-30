@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class EpisodeNavigationTest {
+    @Test fun televisionPagesHaveTwentyEpisodesIncludingTheLastPartialPage() {
+        val numbers = (1..1103).toList()
+        assertEquals((1081..1100).toList(), numbers.drop(episodePageStart(numbers, 1100, 20)).take(20))
+        assertEquals(listOf(1101, 1102, 1103), numbers.drop(episodePageStart(numbers, 1103, 20)).take(20))
+    }
+
     @Test fun jumpsToAnExactEpisodeInALongShowAndOnlyBuildsItsPage() {
         val numbers = (1..1125).toList()
         val target = jumpEpisode("1100", numbers)!!

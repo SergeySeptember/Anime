@@ -7,7 +7,7 @@ import java.net.URI
 
 internal data class PublicStream(
     val url: String, val label: String, val mime: String?,
-    val playbackUserAgent: String = "", val resumeKey: String = label, val referer: String = "", val sessionKey: String = ""
+    val playbackUserAgent: String = "", val resumeKey: String = label, val referer: String = ""
 )
 
 internal data class TitleDetails(

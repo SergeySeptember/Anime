@@ -47,21 +47,19 @@ internal object AnimeLibPlayback {
         require(ref.source == AnimeSource.AnimeLib)
         val id = URI(ref.url).path.trimEnd('/').substringAfterLast('/')
         require(slug.matches(id))
-        val values = linkedMapOf<Int, String>()
+        val entries = mutableListOf<JSONObject>()
         var page = 1
         do {
             val response = get("/episodes?anime_id=${encode(id)}&page=$page")
             val data = response.optJSONArray("data") ?: break
             for (index in 0 until data.length()) {
                 val entry = data.optJSONObject(index) ?: continue
-                val number = entry.optString("number").toIntOrNull()?.takeIf { it in 1..10000 } ?: continue
-                val episodeId = entry.optLong("id").takeIf { it > 0 } ?: continue
-                values[number] = episodeId.toString()
+                entries += entry
             }
             page++
             val next = response.optJSONObject("links")?.optString("next").orEmpty()
         } while (next.isNotBlank() && next != "null" && page <= 30)
-        return values
+        return animeLibEpisodeIndex(entries)
     }
 
     fun forEpisode(ref: TitleRef, number: Int, id: String): List<EpisodeOption> {
@@ -109,4 +107,15 @@ internal object AnimeLibPlayback {
     private fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8.name())
 
     internal fun get(path: String): JSONObject = AnimeLibAccount.get(path)
+}
+
+/** Specials can reuse the main episode's number. Never replace that episode with a special. */
+internal fun animeLibEpisodeIndex(entries: List<JSONObject>): Map<Int, String> {
+    val result = linkedMapOf<Int, String>()
+    entries.sortedBy { if (it.optJSONObject("status")?.optString("id") == "default") 0 else 1 }.forEach { entry ->
+        val number = entry.optString("number").toIntOrNull()?.takeIf { it in 1..10000 } ?: return@forEach
+        val id = entry.optLong("id").takeIf { it > 0 } ?: return@forEach
+        result.putIfAbsent(number, id.toString())
+    }
+    return result.toSortedMap()
 }

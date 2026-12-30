@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.ContextWrapper
 import android.view.Gravity
 import android.view.View
+import android.view.KeyEvent
+import android.view.ViewConfiguration
 import android.widget.LinearLayout
 import java.util.concurrent.Executors
 
@@ -11,6 +13,9 @@ import java.util.concurrent.Executors
 internal class TitleStreamsPanel(private val activity: Activity, private val title: TitleRef,
     private val play: (EpisodeOption) -> Unit) : ContextWrapper(activity) {
     val content = column()
+    val watchControlId = View.generateViewId()
+    private val expandControlId = View.generateViewId()
+    private val firstStreamId = View.generateViewId()
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val redraw = Runnable { redrawQueued = false; if (!closed) refreshOrder() }
     private val workers = Executors.newFixedThreadPool(3)
@@ -132,19 +137,28 @@ internal class TitleStreamsPanel(private val activity: Activity, private val tit
         val chosen = ordered.firstOrNull { it.key == selectedKey }
         content.append(cinemaActions(
             cinemaButton("▶  Смотреть серию $number", true) { chosen?.let(play) }.apply {
+                id = watchControlId
                 tag = "watch-stream"; isEnabled = chosen?.supportsNativePlayback == true
+                nextFocusDownId = if (ordered.size > (if (isTablet) 3 else 4)) expandControlId else firstStreamId
             },
             cinemaButton(getString(if (watched) R.string.episode_unmark_short else if (isTablet) R.string.tablet_mark_watched else R.string.episode_mark_short)) {
                 val old = store.episode(title, number)
                 store.markWatched(title, number, !old.watched); LibrarySync.request(activity); render()
-            }.apply { tag = "mark-stream" }
+            }.apply {
+                tag = "mark-stream"
+                nextFocusDownId = if (ordered.size > (if (isTablet) 3 else 4)) expandControlId else firstStreamId
+            }
         ), 0)
         content.append(LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(label("Озвучка и поток", if (isTablet) 18f else 16f).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) }, LinearLayout.LayoutParams(0, wrap, 1f))
             if (ordered.size > (if (isTablet) 3 else 4)) addView(cinemaPill(if (expanded) "Свернуть" else "Все варианты · ${ordered.size}", false) {
                 expanded = !expanded; render()
-            }.apply { tag = "expand-streams"; minHeight = dp(if (isTablet) 48 else 30); minimumHeight = dp(if (isTablet) 48 else 30) })
+            }.apply {
+                id = expandControlId; tag = "expand-streams"
+                nextFocusUpId = watchControlId; nextFocusDownId = firstStreamId
+                minHeight = dp(if (isTablet) 48 else 30); minimumHeight = dp(if (isTablet) 48 else 30)
+            })
         })
         if (isTablet) content.append(LinearLayout(this).apply {
             setPadding(dp(12), 0, dp(12), 0)
@@ -153,11 +167,15 @@ internal class TitleStreamsPanel(private val activity: Activity, private val tit
                 addView(label(text, 12f).apply { setTextColor(MUTED) }, LinearLayout.LayoutParams(0, wrap, weight))
             }
         }, 2)
-        visibleRows.forEach { option ->
+        visibleRows.forEachIndexed { index, option ->
             val max = qualities.getValue(option.key)
             val selected = option.key == selectedKey
             content.append(LinearLayout(this).apply {
                 tag = "stream:${option.key}"
+                if (index == 0) {
+                    id = firstStreamId
+                    nextFocusUpId = if (ordered.size > (if (isTablet) 3 else 4)) expandControlId else watchControlId
+                }
                 gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(if (isTablet) 48 else 34)
                 setPadding(dp(12), dp(3), dp(12), dp(3))
@@ -178,6 +196,29 @@ internal class TitleStreamsPanel(private val activity: Activity, private val tit
                     selectedKey = option.key; manual = true; render()
                     if (isTv) content.findViewWithTag<View>("stream:${option.key}")?.requestFocus()
                 }
+                val launchHeld = { selectedKey = option.key; manual = true; play(option) }
+                if (isTv) {
+                    var holdLaunched = false
+                    setOnLongClickListener {
+                        if (!holdLaunched) { holdLaunched = true; launchHeld() }
+                        true
+                    }
+                    setOnKeyListener { view, code, event ->
+                        if (code !in listOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)) false
+                        else if (event.action == KeyEvent.ACTION_DOWN) {
+                            if (event.repeatCount == 0) holdLaunched = false
+                            val held = event.isLongPress || event.repeatCount > 0 &&
+                                event.eventTime - event.downTime >= ViewConfiguration.getLongPressTimeout()
+                            if (held && !holdLaunched) {
+                                holdLaunched = true; view.cancelLongPress(); view.isPressed = false
+                                launchHeld()
+                            }
+                            holdLaunched
+                        } else if (event.action == KeyEvent.ACTION_UP && holdLaunched) {
+                            holdLaunched = false; view.isPressed = false; true
+                        } else false
+                    }
+                } else setOnLongClickListener { launchHeld(); true }
             }, 5)
         }
         if (expanded && ordered.size > visibleLimit) content.append(cinemaButton(getString(R.string.more_streams)) {

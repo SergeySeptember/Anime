@@ -181,13 +181,14 @@ class CatalogActivity : Activity() {
     private fun navigate(destination: Section, ensureSearch: Boolean = true) {
         val request = ++navigationRequest
         if (destination == Section.Home) {
+            continuation = store.continueEntry()
+            releases = ReleaseMonitor.updates(this)
+            syncStatus = LibrarySync.status
+            navigateNow(Section.Home, force = true)
             LibrarySync.request(this) {
                 // A late response must not take the user back from a newer navigation choice.
                 if (!isFinishing && !isDestroyed && visible && request == navigationRequest) {
-                    continuation = store.continueEntry()
-                    releases = ReleaseMonitor.updates(this)
-                    syncStatus = LibrarySync.status
-                    navigateNow(Section.Home, force = true)
+                    updateLibraryPreview()
                     Log.d("AnimeSync", "home refreshed status=$syncStatus")
                 }
             }
@@ -228,7 +229,7 @@ class CatalogActivity : Activity() {
         continuation = store.continueEntry()
         releases = ReleaseMonitor.updates(this)
         syncStatus = LibrarySync.status
-        if ((section == Section.Home && (previous != continuation || releases != previousReleases)) ||
+        if ((section == Section.Home && (previous != continuation || releases != previousReleases || previousStatus != syncStatus)) ||
             (section == Section.Network && previousStatus != syncStatus)
         ) render()
     }
@@ -519,13 +520,10 @@ class CatalogActivity : Activity() {
             else home.results[source]?.status ?: getString(R.string.network_error)
             content.append(label(getString(R.string.source_status, source.label, status)))
             val playback = when (source) {
-                AnimeSource.YummyAnime -> "CVH / Kodik / Alloha"
+                AnimeSource.YummyAnime -> "CVH / Kodik"
                 AnimeSource.AnimeLib -> getString(R.string.native_anilib)
             }
             content.append(label(getString(R.string.playback_capability, playback), 13f).apply { setTextColor(MUTED) }, 0)
-            if (source == AnimeSource.YummyAnime) {
-                content.append(label(getString(R.string.alloha_unavailable), 13f).apply { setTextColor(MUTED) }, 0)
-            }
         }
     }
 

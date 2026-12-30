@@ -15,6 +15,7 @@ class TitleActivity : Activity() {
     private val store by lazy { LibraryStore.get(this) }
     private lateinit var ref: TitleRef
     private lateinit var sourceInfo: TextView
+    private lateinit var factsPanel: TitleFactsPanel
     private lateinit var actions: LinearLayout
     private var refs = emptyList<TitleRef>()
     private val availability = linkedMapOf<TitleRef, EpisodeAvailability>()
@@ -39,7 +40,7 @@ class TitleActivity : Activity() {
             return
         }
         ref = title
-        watchOrder = WatchOrderPanel(this)
+        watchOrder = WatchOrderPanel(this) { facts -> factsPanel.show(facts) }
         streams = TitleStreamsPanel(this, title) { option ->
             startActivity(Intent(this, PlaybackActivity::class.java)
                 .putTitleRefs(option.ref, refs)
@@ -56,7 +57,7 @@ class TitleActivity : Activity() {
         resume = state?.getBoolean(RESUME) ?: intent.getBooleanExtra(RESUME, false)
 
         if (isTabletWide) {
-            tabletPane = TabletTitlePane(this, ref, posters).also { sourceInfo = it.sourceInfo; actions = it.actions }
+            tabletPane = TabletTitlePane(this, ref, posters).also { sourceInfo = it.sourceInfo; factsPanel = it.factsPanel; actions = it.actions }
         } else createSingleColumn()
 
         val initial = refs
@@ -86,7 +87,8 @@ class TitleActivity : Activity() {
 
     private fun createSingleColumn() {
         val content = libraryContent()
-        sourceInfo = label("", 11f)
+        sourceInfo = label("", 10f).apply { setTextColor(MUTED) }
+        factsPanel = TitleFactsPanel(this)
         val heading = LinearLayout(this).apply {
             gravity = android.view.Gravity.CENTER_VERTICAL
             val image = android.widget.ImageView(this@TitleActivity).apply {
@@ -98,6 +100,7 @@ class TitleActivity : Activity() {
             addView(column().apply {
                 append(label(refs.joinToString(" · ") { it.source.label }, 10f).apply { setTextColor(ACCENT) })
                 append(label(ref.name, 24f).apply { setTypeface(typeface, android.graphics.Typeface.BOLD); maxLines = 2 })
+                append(factsPanel.content)
                 append(sourceInfo)
             }, LinearLayout.LayoutParams(0, wrap, 1f))
         }
@@ -124,7 +127,9 @@ class TitleActivity : Activity() {
         if (pending == 0) {
             val count = liveNumbers().lastOrNull() ?: reported()
             if (count != null) {
-                store.markSeen(ref, count)
+                val seen = if (PlaybackPreferences(this).selectedVoices.isEmpty()) count else ReleaseMonitor.count(this, ref)
+                // Seeing an episode in another team must not acknowledge the preferred dub's later release.
+                if (seen != null) store.markSeen(ref, seen)
                 ReleaseMonitor.acknowledge(this, ref)
             }
             if (resume) {
@@ -235,22 +240,23 @@ class TitleActivity : Activity() {
                     }
                 }, LinearLayout.LayoutParams(wrap, wrap).apply { marginStart = dp(20) })
             actions.append(heading, 8)
-            val start = episodePageStart(numbers, selected, EPISODES_PER_PAGE)
-            val page = numbers.drop(start).take(EPISODES_PER_PAGE)
-            if (numbers.size > EPISODES_PER_PAGE) {
+            val pageSize = if (isTv) 20 else 16
+            val start = episodePageStart(numbers, selected, pageSize)
+            val page = numbers.drop(start).take(pageSize)
+            if (numbers.size > pageSize) {
                 actions.append(actionRow(
                     action(getString(R.string.previous_episodes)) {
-                        selected = numbers[(start - EPISODES_PER_PAGE).coerceAtLeast(0)]
+                        selected = numbers[(start - pageSize).coerceAtLeast(0)]
                         render()
                     }.apply { isEnabled = start > 0; tag = "previous" },
                     label(getString(R.string.episode_range, page.first(), page.last()), 15f).apply { gravity = android.view.Gravity.CENTER },
                     action(getString(R.string.next_episodes)) {
-                        selected = numbers[(start + EPISODES_PER_PAGE).coerceAtMost(numbers.lastIndex)]
+                        selected = numbers[(start + pageSize).coerceAtMost(numbers.lastIndex)]
                         render()
-                    }.apply { isEnabled = start + EPISODES_PER_PAGE < numbers.size; tag = "next" }
+                    }.apply { isEnabled = start + pageSize < numbers.size; tag = "next" }
                 ))
             }
-            val columns = if (resources.configuration.screenWidthDp >= 900) 9 else if (resources.configuration.screenWidthDp >= 600) 6 else 4
+            val columns = if (isTv) 10 else if (resources.configuration.screenWidthDp >= 900) 9 else if (resources.configuration.screenWidthDp >= 600) 6 else 4
             page.chunked(columns).forEach { group ->
                 val row = actionRow(*group.map { number ->
                     val suffix = if (isTablet) { if (progress[number]?.watched == true) "\n✓" else "" }
@@ -258,6 +264,9 @@ class TitleActivity : Activity() {
                     cinemaPill(number.toString() + suffix, number == selected) { selected = number; render() }.apply {
                         minHeight = dp(if (isTablet) 54 else 32); minimumHeight = dp(if (isTablet) 54 else 32)
                         tag = "select-$number"
+                        if (number in page.takeLast((page.size % columns).takeIf { it != 0 } ?: columns)) {
+                            nextFocusDownId = streams.watchControlId
+                        }
                         contentDescription = getString(R.string.episode_label, number)
                     }
                 }.toTypedArray())
@@ -321,7 +330,6 @@ class TitleActivity : Activity() {
     }
 
     companion object {
-        private const val EPISODES_PER_PAGE = 16
         const val RESUME = "resumeOnLoad"
     }
 }

@@ -26,6 +26,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -57,7 +58,9 @@ class StreamActivity : Activity() {
     private val checkpoints = PlaybackCheckpointGate()
     private var progressVariant = ""
     private var initialPosition = 0L
+    private lateinit var resumeGate: PlaybackResumeGate
     private var controllerShown = false
+    private var foreground = false
     private val hideControls = Runnable {
         if (player?.isPlaying == true) hideControls()
     }
@@ -90,6 +93,11 @@ class StreamActivity : Activity() {
         ref = title
         progressVariant = item.resumeKey
         initialPosition = (state?.getLong(PAGE_POSITION) ?: intent.getLongExtra(PAGE_POSITION, 0)).coerceIn(0, MAX_VIDEO_MS)
+        resumeGate = PlaybackResumeGate(initialPosition)
+        if (!supportedPlaybackProvider(intent.getStringExtra(PAGE_PROVIDER).orEmpty())) {
+            playerResult(PLAYER_FAILED, initialPosition, "provider-removed")
+            return
+        }
         displayedQuality = intent.getStringExtra(PAGE_QUALITY_LABEL).orEmpty()
         setPlayerView(intent.getStringExtra(PAGE_VOICE).orEmpty(), intent.getBooleanExtra("fileVariants", false))
 
@@ -101,13 +109,26 @@ class StreamActivity : Activity() {
             .setDefaultRequestProperties(mapOf("Referer" to referer))
             .setConnectTimeoutMs(10_000).setReadTimeoutMs(15_000)
         intent.getStringExtra(PAGE_AGENT)?.takeIf(String::isNotBlank)?.let(http::setUserAgent)
-        val session = intent.getStringExtra(PAGE_SESSION).orEmpty()
-        val source = if (session.isNotEmpty()) AllohaDataSource.factory(session) else http
-        player = ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(source))
+        player = ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(http))
             .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000)
             .build().also { exo ->
                 surface.player = exo
+                var startPending = true
+                fun restorePosition() {
+                    val target = resumeGate.resolve(exo.contentDuration) ?: return
+                    initialPosition = target
+                    AppDiagnostics.event("player_resume", ref, episode = number,
+                        outcome = if (target != resumeGate.savedPosition) "restarted" else "restored",
+                        metrics = mapOf("saved" to resumeGate.savedPosition, "position" to target, "duration" to exo.contentDuration))
+                    exo.seekTo(target)
+                    if (target != resumeGate.savedPosition) Toast.makeText(this@StreamActivity,
+                        R.string.resume_outside_duration, Toast.LENGTH_LONG).show()
+                }
                 exo.addListener(object : Player.Listener {
+                    override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                        restorePosition()
+                    }
+
                     override fun onVideoSizeChanged(videoSize: VideoSize) {
                         if (videoSize.height <= 0 || videoSize.width <= 0) return
                         AppDiagnostics.event("player_video", ref, episode = number,
@@ -139,6 +160,11 @@ class StreamActivity : Activity() {
                     }
 
                     override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_READY && startPending) {
+                            startPending = false
+                            restorePosition()
+                            if (foreground) exo.play()
+                        }
                         AppDiagnostics.event("player_state", ref, episode = number, metrics = mapOf("state" to playbackState.toLong(), "position" to currentPosition()))
                         if (playbackState == Player.STATE_ENDED) {
                             checkpoint(ended = true)
@@ -153,9 +179,10 @@ class StreamActivity : Activity() {
                     }
                 })
                 val media = MediaItem.Builder().setUri(item.url).setMimeType(item.mime).build()
-                exo.setMediaItem(media, initialPosition)
+                // A seek past the real duration can emit ENDED before the first frame.
+                // Prepare at zero; restore only after this stream publishes its duration.
+                exo.setMediaItem(media, 0L)
                 exo.prepare()
-                exo.play()
             }
         if (isTv) surface.requestFocus()
         showControls(playPause)
@@ -454,11 +481,11 @@ class StreamActivity : Activity() {
         TrackSelectionDialogBuilder(this, getString(label), exo, type).build().show()
     }
 
-    private fun currentPosition(): Long = player?.contentPosition?.takeIf { played && it >= 0 } ?: initialPosition
+    private fun currentPosition(): Long = player?.contentPosition?.takeIf { played && !resumeGate.pending && it >= 0 } ?: initialPosition
 
     private fun checkpoint(ended: Boolean = false) {
         val exo = player ?: return
-        if (!played) return
+        if (!played || resumeGate.pending) return
         if (!checkpoints.changed(exo.contentPosition, exo.contentDuration, ended)) return
         LibraryStore.get(this).checkpoint(
             ref, number, ref.url, exo.contentPosition, exo.contentDuration, ended, progressVariant
@@ -467,11 +494,13 @@ class StreamActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        foreground = true
         if (::timeline.isInitialized) updateControls.run()
         if (player != null) handler.postDelayed(saveProgress, SYNC_INTERVAL_MS)
     }
 
     override fun onPause() {
+        foreground = false
         handler.removeCallbacks(saveProgress)
         handler.removeCallbacks(updateControls)
         handler.removeCallbacks(hideControls)

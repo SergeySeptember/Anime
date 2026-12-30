@@ -1,9 +1,7 @@
 package local.animesources
 
-import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,21 +30,6 @@ class GuestPlaybackTest {
         assertEquals(emptyList<EpisodeOption>(), AnimeLibPlayback.parseEpisode(ref, 3, body))
     }
 
-    @Test fun readsAllohaForThePublishedEpisodeAndRejectsOtherOrigins() {
-        val yummy = ref.copy(source = AnimeSource.YummyAnime, url = "https://old.yummyani.me/catalog/item/title")
-        val body = JSONArray("""
-            [{"video_id":22,"number":"2","iframe_url":"//alloha.yani.tv/?episode=2&translation=10&season=3&token=public",
-              "data":{"dubbing":"Озвучка Студия A"}},
-             {"video_id":23,"number":"3","iframe_url":"//alloha.yani.tv/?episode=2&translation=10"}]
-        """.trimIndent())
-        val options = YummyPlayback.allohaOptions(yummy, body)
-        assertEquals(listOf(2), availableEpisodes(options))
-        assertEquals("Alloha", options.single().provider)
-        assertTrue(options.single().supportsNativePlayback)
-        assertEquals(listOf(2), EpisodeAvailability(options, null).numbers)
-        assertNull(AllohaPlayback.video("22", "https://alloha.yani.tv@other.example/?episode=2&translation=10", 2))
-    }
-
     @Test fun explicitProviderAndVoicePreferencesComeBeforePreviousPlayback() {
         val saved = EpisodeProgress(ref, 2, variant = "cvh:old:720")
         val old = EpisodeOption(ref, 2, "Студия A", cvhId = "old")
@@ -61,10 +44,12 @@ class GuestPlaybackTest {
     }
 
     @Test fun keepsUnresolvedPlayersBelowPlayablePreferences() {
-        val unavailable = EpisodeOption(ref, 1, "Студия A", alloha = AllohaVideo("1", "https://alloha.yani.tv/"))
+        val unavailable = EpisodeOption(ref, 1, "Студия A")
         val playable = EpisodeOption(ref, 1, "Студия B", cvhId = "video_1")
+        assertFalse(unavailable.supportsNativePlayback)
+        assertTrue(playable.supportsNativePlayback)
         assertEquals(listOf(playable, unavailable),
-            orderOptions(listOf(unavailable, playable), null, EpisodeProgress(ref, 1), setOf("Alloha"), setOf("Студия A")))
+            orderOptions(listOf(unavailable, playable), null, EpisodeProgress(ref, 1), setOf("Removed player"), setOf("Студия A")))
     }
 
     @Test fun keepsAlternateKodikMirrorsAtTheirDeclaredQuality() {

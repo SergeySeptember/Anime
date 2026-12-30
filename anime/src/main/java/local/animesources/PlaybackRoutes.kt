@@ -30,8 +30,7 @@ internal fun orderOptions(
             .thenByDescending {
                 it.ref == saved.ref && (
                     it.cvhId != null && it.cvhId == savedId ||
-                        it.kodik?.let { video -> saved.variant.startsWith("kodik:${video.id}:") } == true ||
-                        it.alloha?.let { video -> saved.variant.startsWith("alloha:${video.id}:") } == true
+                        it.kodik?.let { video -> saved.variant.startsWith("kodik:${video.id}:") } == true
                     )
             }
             .thenByDescending { it.voiceKey == preferred }
@@ -62,14 +61,14 @@ internal class PlaybackPreferences(context: Context) {
     fun preferred(ref: TitleRef): String? = state.getString(ref.id, null)
     fun cvhAnimeId(ref: TitleRef): String? = state.getString("cvh:${ref.url}", null)
     var player: String
-        get() = state.getString("preferredPlayer", "").orEmpty()
-        set(value) { state.edit().putString("preferredPlayer", value).apply() }
+        get() = supportedPlayerChoices(listOf(state.getString("preferredPlayer", "").orEmpty())).firstOrNull().orEmpty()
+        set(value) { state.edit().putString("preferredPlayer", supportedPlayerChoices(listOf(value)).firstOrNull().orEmpty()).apply() }
     var voice: String
         get() = state.getString("preferredVoice", "").orEmpty()
         set(value) { state.edit().putString("preferredVoice", value.trim().take(120)).apply() }
 
     var selectedPlayers: Set<String>
-        get() = state.getStringSet("selectedPlayers", null)?.toSet() ?: setOf(player).filter(String::isNotBlank).toSet()
+        get() = supportedPlayerChoices(state.getStringSet("selectedPlayers", null)?.toSet() ?: setOf(player))
         set(value) { LibraryStore.get(context).setPlaybackChoices(context, players = value) }
     var selectedVoices: Set<String>
         get() = state.getStringSet("selectedVoices", null)?.toSet() ?: setOf(voice).filter(String::isNotBlank).toSet()
